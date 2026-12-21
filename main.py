@@ -45,6 +45,36 @@ from integrations.keenable_searcher import KeenableSearcher
 dotenv.load_dotenv()
 logger = logging.getLogger(__name__)
 
+# ---- Free setup -------------------------------------------------------------
+# OpenRouter ":free" models cost nothing (50 requests/day without credits).
+# Each call lists fallbacks: OpenRouter tries them in order when one is
+# overloaded. Research uses Keenable's keyless web search.
+FREE_FORECASTER = "nvidia/nemotron-3.5-super-vl:free"
+FREE_PARSER = "nvidia/nemotron-3.5-lightning:free"
+# OpenRouter allows at most 3 models per request (first choice + 2 fallbacks).
+FREE_FALLBACKS = {
+    FREE_FORECASTER: ["z-ai/glm-5.3:free", FREE_PARSER],
+    FREE_PARSER: [FREE_FORECASTER, "google/gemma-4-31b-it:free"],
+}
+
+
+def free_llm(model: str, temperature: float) -> GeneralLlm:
+    return GeneralLlm(
+        model=f"openrouter/{model}",
+        temperature=temperature,
+        timeout=180,
+        allowed_tries=4,
+        extra_body={"models": [model, *FREE_FALLBACKS[model]]},
+    )
+
+
+FREE_LLMS = {
+    "default": free_llm(FREE_FORECASTER, 0.3),
+    "summarizer": free_llm(FREE_PARSER, 0.3),
+    "researcher": "keenable",
+    "parser": free_llm(FREE_PARSER, 0.0),
+}
+
 
 class FallTemplateBot2026(ForecastBot):
     """
@@ -125,7 +155,7 @@ class FallTemplateBot2026(ForecastBot):
         1  # Set this to whatever works for your search-provider/ai-model rate limits
     )
     _concurrency_limiter = asyncio.Semaphore(_max_concurrent_questions)
-    _structure_output_validation_samples = 2
+    _structure_output_validation_samples = 1  # 1 not 2: saves free-tier requests
 
     ##################################### RESEARCH #####################################
 
@@ -712,23 +742,13 @@ if __name__ == "__main__":
     # uncomment and edit to pin specific models.
     template_bot = FallTemplateBot2026(
         research_reports_per_question=1,
-        predictions_per_research_report=5,
+        predictions_per_research_report=3,  # 3 not 5: fits OpenRouter's 50 free requests/day
         use_research_summary_to_forecast=False,
         publish_reports_to_metaculus=publish_to_metaculus,
         folder_to_save_reports_to=None,
         skip_previously_forecasted_questions=True,
         extra_metadata_in_explanation=True,
-        # llms={
-        #     "default": GeneralLlm(
-        #         model="openrouter/openai/gpt-4o",
-        #         temperature=0.3,
-        #         timeout=40,
-        #         allowed_tries=2,
-        #     ),
-        #     "summarizer": "openai/gpt-4o-mini",
-        #     "researcher": "asknews/news-summaries",
-        #     "parser": "openai/gpt-4o-mini",
-        # },
+        llms=FREE_LLMS,
     )
 
     # Per-mode tournament URL shown in the summary banner footer. These
