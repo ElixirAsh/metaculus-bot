@@ -3,7 +3,7 @@ name: Forecast on Metaculus Cup
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 0 */2 * *" # runs at midnight every 2 days
+    - cron: "13 */6 * * *" # every 6 hours; only new questions, so it spreads the free 50 requests/day
 
 # Add concurrency group to prevent parallel runs
 concurrency:
